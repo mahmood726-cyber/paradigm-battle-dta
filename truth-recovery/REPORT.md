@@ -71,3 +71,29 @@ because the MLE is numerically broken.
 - `dgp-dta.mjs` -- standalone seeded bivariate DTA DGP (reference / sibling-shared).
 - `harness.py` -- Monte Carlo over the repo's OWN engine; bias/RMSE + win-fraction.
 - `test_truth_recovery.py` -- 5 assertions, all pass (`python -m unittest`).
+
+## FIX APPLIED (truth-recovery-fix branch)
+
+Both confirmed problems are now fixed in `simulation.py`:
+
+1. **De-fabricated verdict (P0).** `build_certification` no longer returns a constant
+   string. It computes `robustness_premium = |modern_bias| - |invention_bias|` and
+   emits `MODERN_SUPERIOR` / `INVENTION_SUPERIOR` / `TIE` (0.005-wide dead-band) from
+   the sign. On the default shipped seed (42) the certificate now reads
+   `MODERN_SUPERIOR` (premium -0.0067), matching the measured result instead of
+   contradicting it.
+
+2. **Estimand mismatch fixed.** `build_certification` now grades each estimator
+   against its OWN estimand on the sensitivity axis: the bivariate MLE against
+   `expit(mean logit)` (Se=0.786), the EMS barycenter against `mean(probabilities)`
+   (Se=0.749). `main()` passes both targets explicitly.
+
+**After-fix measurement (harness.py, 200 seeds, own-estimand grading):** the
+per-seed verdict distribution is `{MODERN_SUPERIOR: 42, INVENTION_SUPERIOR: 42,
+TIE: 116}` -- i.e. once the estimand-alignment artifact is removed, the universal
+"INVENTION SUPERIOR" claim collapses to a near-tie (both estimators near-unbiased
+for their own estimand). The verdict is now demonstrably data-driven, not constant.
+Engine MAE/RMSE and the 73.5% prob-mean win-fraction are unchanged (the estimators
+were never altered -- only the certification logic and the grading estimand).
+
+Tests: `tests/` 2 passed, `truth-recovery/` 5 passed.

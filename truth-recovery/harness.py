@@ -34,11 +34,21 @@ def stated_truth():
     return true_s, true_sp
 
 
+def own_estimands():
+    """The two distinct sensitivity estimands the comparison hinges on."""
+    s_probmean = (sim.inv_logit(0.4) + sim.inv_logit(2.2)) / 2  # EMS (prob scale)
+    s_logitmean = sim.inv_logit((0.4 + 2.2) / 2)                # MLE (logit scale)
+    return s_logitmean, s_probmean
+
+
 def run(n_seeds=200, k=50, seed0=10000):
     true_s, true_sp = stated_truth()
+    s_logitmean, s_probmean = own_estimands()
     mod_es, mod_esp, inv_es, inv_esp = [], [], [], []
     inv_wins_sens = 0
     n_ok = 0
+    verdict_counts = {"MODERN_SUPERIOR": 0, "INVENTION_SUPERIOR": 0, "TIE": 0}
+    verdicts_seen = set()
     for sd in range(seed0, seed0 + n_seeds):
         rng = np.random.default_rng(sd)
         df = sim.simulate_fractured_dta(k=k, rng=rng)
@@ -59,6 +69,12 @@ def run(n_seeds=200, k=50, seed0=10000):
         inv_es.append(ei_s); inv_esp.append(ei_sp)
         if ei_s < em_s:
             inv_wins_sens += 1
+        # Data-driven verdict, each estimator graded against its OWN estimand.
+        v = sim.build_certification(modern, (i_s, i_sp),
+                                    true_modern=s_logitmean,
+                                    true_invention=s_probmean)["verdict"]
+        verdict_counts[v] += 1
+        verdicts_seen.add(v)
     def rmse(e):
         return float(np.sqrt(np.mean(np.square(e))))
     return {
@@ -69,8 +85,9 @@ def run(n_seeds=200, k=50, seed0=10000):
         "modern_rmse_sens": rmse(mod_es), "invention_rmse_sens": rmse(inv_es),
         "modern_rmse_spec": rmse(mod_esp), "invention_rmse_spec": rmse(inv_esp),
         "invention_wins_sens_frac": inv_wins_sens / n_ok,
-        "hardcoded_verdict": sim.build_certification(
-            (sim.inv_logit(0.4),), (sim.inv_logit(2.2),), true_s)["verdict"],
+        # AFTER the fix: the verdict is computed per seed and is NO LONGER constant.
+        "verdict_counts_own_estimand": verdict_counts,
+        "verdict_is_data_driven": len(verdicts_seen) > 1,
     }
 
 
@@ -82,4 +99,5 @@ if __name__ == "__main__":
     print(f"INVENTION (EMS bary.)   MAE  Se={r['invention_mae_sens']:.4f}  Sp={r['invention_mae_spec']:.4f}"
           f"   RMSE Se={r['invention_rmse_sens']:.4f} Sp={r['invention_rmse_spec']:.4f}")
     print(f"INVENTION beats MODERN on Se in {100*r['invention_wins_sens_frac']:.1f}% of seeds")
-    print(f"hardcoded certification verdict (data-independent): {r['hardcoded_verdict']}")
+    print(f"data-driven verdict (own-estimand grading) per seed: {r['verdict_counts_own_estimand']}")
+    print(f"verdict is data-driven (not constant): {r['verdict_is_data_driven']}")

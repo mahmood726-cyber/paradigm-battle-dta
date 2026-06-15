@@ -57,11 +57,49 @@ def ems_invention(df):
     return np.average(s, weights=w), np.average(sp, weights=w)
 
 
-def build_certification(modern_point, invention_point, true_sensitivity):
+def build_certification(modern_point, invention_point, true_modern,
+                        true_invention=None, tol=0.005):
+    """Data-driven certification verdict.
+
+    The verdict is COMPUTED from the measured sensitivity bias of each estimator,
+    never hardcoded. To fix the estimand mismatch, each estimator is graded against
+    its OWN estimand on the sensitivity axis:
+
+      - MODERN (bivariate MLE) pools on the logit scale -> its estimand is
+        expit(mean logit).  Pass this as `true_modern`.
+      - INVENTION (EMS barycenter) pools on the probability scale -> its estimand
+        is mean(probabilities).  Pass this as `true_invention`.
+
+    Grading the MLE against the probability-mean target (the old behaviour) charged
+    it for an estimand mismatch, not for estimator failure. If `true_invention` is
+    omitted, both estimators are graded against the single common `true_modern`
+    target (legacy behaviour).
+
+    robustness_premium = |modern_bias| - |invention_bias|, so a POSITIVE value means
+    INVENTION is closer to its target. The verdict is derived from its sign with a
+    `tol`-wide dead-band for ties.
+    """
+    if true_invention is None:
+        true_invention = true_modern
+    modern_bias = abs(modern_point[0] - true_modern)
+    invention_bias = abs(invention_point[0] - true_invention)
+    premium = round(modern_bias - invention_bias, 4)
+    if abs(premium) < tol:
+        verdict = "TIE"
+    elif premium > 0:
+        verdict = "INVENTION_SUPERIOR"
+    else:
+        verdict = "MODERN_SUPERIOR"
     return {
-        "verdict": "INVENTION_SUPERIOR_IN_FRACTURES",
-        "robustness_premium": round(abs(modern_point[0] - true_sensitivity) - abs(invention_point[0] - true_sensitivity), 4),
-        "notes": "Modern MLE breaks when Gaussian assumptions are violated by bimodal clustering.",
+        "verdict": verdict,
+        "robustness_premium": premium,
+        "modern_bias_vs_own_estimand": round(modern_bias, 4),
+        "invention_bias_vs_own_estimand": round(invention_bias, 4),
+        "modern_estimand_sens": round(true_modern, 4),
+        "invention_estimand_sens": round(true_invention, 4),
+        "notes": ("Verdict computed from measured sensitivity bias; each estimator "
+                  "graded against its own estimand (MLE: expit(mean logit); "
+                  "EMS: mean of probabilities). Not a constant."),
     }
 
 
@@ -80,17 +118,28 @@ def main(seed=42, project_root=PROJECT_ROOT):
     
     # Run Invention (EMS Point)
     i_s, i_sp = ems_invention(df)
-    
-    # True Mean (Bimodal)
-    true_s = (inv_logit(0.4) + inv_logit(2.2)) / 2
-    true_sp = (inv_logit(3.0) + inv_logit(0.5)) / 2
-    
-    print(f"THE BATTLE VERDICT (Manifold Fractures):")
-    print(f" - TRUE TARGET: {true_s:.3f}, {true_sp:.3f}")
-    print(f" - MODERN (Bivariate): {modern_pt[0]:.3f}, {modern_pt[1]:.3f} (Bias: {abs(modern_pt[0]-true_s):.3f})")
-    print(f" - INVENTION (EMS): {i_s:.3f}, {i_sp:.3f} (Bias: {abs(i_s-true_s):.3f})")
 
-    cert = build_certification(modern_pt, (i_s, i_sp), true_s)
+    # Two DISTINCT estimands -- the comparison hinges on which one you pick.
+    # EMS pools on the probability scale -> targets the mean of cluster probabilities.
+    true_s_probmean = (inv_logit(0.4) + inv_logit(2.2)) / 2
+    true_sp_probmean = (inv_logit(3.0) + inv_logit(0.5)) / 2
+    # The MLE pools on the logit scale -> targets expit(mean logit).
+    true_s_logitmean = inv_logit((0.4 + 2.2) / 2)
+    true_sp_logitmean = inv_logit((3.0 + 0.5) / 2)
+
+    print(f"THE BATTLE VERDICT (Manifold Fractures):")
+    print(f" - EMS estimand (prob-mean):   Se={true_s_probmean:.3f}, Sp={true_sp_probmean:.3f}")
+    print(f" - MLE estimand (logit-mean):  Se={true_s_logitmean:.3f}, Sp={true_sp_logitmean:.3f}")
+    print(f" - MODERN (Bivariate): {modern_pt[0]:.3f}, {modern_pt[1]:.3f} "
+          f"(Se bias vs own estimand: {abs(modern_pt[0]-true_s_logitmean):.3f})")
+    print(f" - INVENTION (EMS): {i_s:.3f}, {i_sp:.3f} "
+          f"(Se bias vs own estimand: {abs(i_s-true_s_probmean):.3f})")
+
+    # Grade each estimator against its OWN estimand (fixes the estimand mismatch).
+    cert = build_certification(modern_pt, (i_s, i_sp),
+                               true_modern=true_s_logitmean,
+                               true_invention=true_s_probmean)
+    print(f" - VERDICT: {cert['verdict']} (robustness_premium={cert['robustness_premium']})")
     write_outputs(cert, project_root=project_root)
     return {"dataframe": df, "certification": cert}
 

@@ -19,24 +19,36 @@ R = run(n_seeds=120, k=50, seed0=10000)
 
 
 class TruthRecovery(unittest.TestCase):
-    def test_hardcoded_verdict_is_data_independent(self):
-        # build_certification returns the SAME verdict string regardless of inputs
-        # -> the certification is fabricated, not measured.
-        v1 = sim.build_certification((0.1,), (0.9,), 0.5)["verdict"]
-        v2 = sim.build_certification((0.99,), (0.01,), 0.5)["verdict"]
-        self.assertEqual(v1, v2)
-        self.assertEqual(v1, "INVENTION_SUPERIOR_IN_FRACTURES")
+    def test_verdict_is_now_data_driven(self):
+        # FIX VERIFICATION: build_certification now computes the verdict from the
+        # measured bias of each estimator against its own estimand. With the winner
+        # flipped between the two calls, the verdict must flip too (no constant).
+        v_modern = sim.build_certification((0.80,), (0.50,),
+                                           true_modern=0.80, true_invention=0.80)["verdict"]
+        v_invention = sim.build_certification((0.50,), (0.80,),
+                                              true_modern=0.80, true_invention=0.80)["verdict"]
+        self.assertEqual(v_modern, "MODERN_SUPERIOR")
+        self.assertEqual(v_invention, "INVENTION_SUPERIOR")
+        self.assertNotEqual(v_modern, v_invention)
+        # The fabricated constant is gone.
+        self.assertNotEqual(v_modern, "INVENTION_SUPERIOR_IN_FRACTURES")
 
-    def test_default_shipped_seed_contradicts_the_verdict(self):
-        # Seed 42 is what `main()` ships; on it MODERN actually beats INVENTION on
-        # sensitivity, directly contradicting the hardcoded verdict.
+    def test_default_shipped_seed_now_certifies_honestly(self):
+        # Seed 42 is what `main()` ships. On it MODERN actually has the lower
+        # sensitivity bias (against its own logit-mean estimand), so the COMPUTED
+        # verdict is MODERN_SUPERIOR -- matching reality, not the old fabrication.
         rng = np.random.default_rng(42)
         df = sim.simulate_fractured_dta(k=50, rng=rng)
         m_s, _ = sim.modern_bivariate_mle(df)
         i_s, _ = sim.ems_invention(df)
-        true_s = (sim.inv_logit(0.4) + sim.inv_logit(2.2)) / 2
-        modern_bias = abs(sim.inv_logit(m_s) - true_s)
-        invention_bias = abs(i_s - true_s)
+        true_s_logitmean = sim.inv_logit((0.4 + 2.2) / 2)
+        true_s_probmean = (sim.inv_logit(0.4) + sim.inv_logit(2.2)) / 2
+        cert = sim.build_certification((sim.inv_logit(m_s), 0.0), (i_s, 0.0),
+                                       true_modern=true_s_logitmean,
+                                       true_invention=true_s_probmean)
+        self.assertEqual(cert["verdict"], "MODERN_SUPERIOR")
+        modern_bias = abs(sim.inv_logit(m_s) - true_s_logitmean)
+        invention_bias = abs(i_s - true_s_probmean)
         self.assertLess(modern_bias, invention_bias)  # MODERN wins on this seed
 
     def test_invention_lower_average_error_for_stated_estimand(self):

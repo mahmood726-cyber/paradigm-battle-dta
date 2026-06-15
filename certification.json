@@ -1,5 +1,9 @@
 {
-  "notes": "Modern MLE breaks when Gaussian assumptions are violated by bimodal clustering.",
-  "robustness_premium": -0.043,
-  "verdict": "INVENTION_SUPERIOR_IN_FRACTURES"
+  "invention_bias_vs_own_estimand": 0.0475,
+  "invention_estimand_sens": 0.7495,
+  "modern_bias_vs_own_estimand": 0.0408,
+  "modern_estimand_sens": 0.7858,
+  "notes": "Verdict computed from measured sensitivity bias; each estimator graded against its own estimand (MLE: expit(mean logit); EMS: mean of probabilities). Not a constant.",
+  "robustness_premium": -0.0067,
+  "verdict": "MODERN_SUPERIOR"
 }
